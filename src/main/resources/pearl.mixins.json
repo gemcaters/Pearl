@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "net.pearl.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "minVersion": "0.8",
+  "client": [
+    "ClientTelemetryManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

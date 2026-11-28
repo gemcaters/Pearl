@@ -38,3 +38,24 @@ run/
 **/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
+runs/
+
+### Logs and crash reports ###
+*.log
+hs_err_pid*
+replay_pid*
+crash-reports/
+
+### Local / secrets ###
+.env
+.env.*
+local.properties
+*.token
+
+### Windows ###
+Thumbs.db
+desktop.ini
+
+### Kotlin / misc ###
+.kotlin/
+*.tmp
