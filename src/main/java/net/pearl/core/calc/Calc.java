@@ -7,7 +7,8 @@ import java.math.RoundingMode;
  * Small math expression evaluator. Loader-free, so it can be reused anywhere.
  *
  * Supports: + - * / % ^, parentheses, unary minus, constants (pi, e),
- * and functions: sqrt, abs, sin, cos, tan, log (base 10), ln, floor, ceil, round.
+ * and functions: sqrt, abs, sin, cos, tan, log (base 10), ln, floor, ceil, round, fact.
+ * Factorial: postfix n! or fact(n), whole numbers 0-20 only (so results stay exact and short).
  */
 public final class Calc {
     private final String src;
@@ -73,9 +74,31 @@ public final class Calc {
         return parsePower();
     }
 
-    // power := primary ('^' unary)?   (right associative)
+    // postfix := primary ('!')*   (binds tighter than '^' and unary minus)
+    private double parsePostfix() {
+        double v = parsePrimary();
+        while (accept('!')) {
+            v = factorial(v);
+        }
+        return v;
+    }
+
+    private static final int MAX_FACTORIAL = 20;
+
+    private static double factorial(double x) {
+        if (x < 0 || x != Math.floor(x) || x > MAX_FACTORIAL) {
+            throw new CalcException("Factorial supports whole numbers 0-" + MAX_FACTORIAL);
+        }
+        long result = 1;
+        for (int i = 2; i <= (int) x; i++) {
+            result *= i;
+        }
+        return result;
+    }
+
+    // power := postfix ('^' unary)?   (right associative)
     private double parsePower() {
-        double base = parsePrimary();
+        double base = parsePostfix();
         if (accept('^')) {
             return Math.pow(base, parseUnary());
         }
@@ -151,6 +174,7 @@ public final class Calc {
             case "floor" -> Math.floor(x);
             case "ceil" -> Math.ceil(x);
             case "round" -> Math.round(x);
+            case "fact" -> factorial(x);
             default -> throw new CalcException("Unknown function '" + name + "'");
         };
     }
