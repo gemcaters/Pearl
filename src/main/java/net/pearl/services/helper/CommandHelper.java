@@ -62,9 +62,13 @@ public final class CommandHelper {
         }
     }
 
-    // Client commands have no server attached to their source.
+    // NeoForge's client command source throws when asked for the server.
     private static boolean isClientSource(CommandSourceStack source) {
-        return source.getServer() == null;
+        try {
+            return source.getServer() == null;
+        } catch (UnsupportedOperationException e) {
+            return true;
+        }
     }
 
     private static void send(CommandSourceStack source, Component message) {
