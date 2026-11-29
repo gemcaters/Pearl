@@ -9,6 +9,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
+import net.pearl.item.ActionItem;
 import net.pearl.services.Services;
 
 public class ItemBuilder<T extends Item> {
@@ -31,6 +32,11 @@ public class ItemBuilder<T extends Item> {
     public static <T extends Item> ItemBuilder<T> of(Services s, String name,
             Function<Item.Properties, T> factory) {
         return new ItemBuilder<>(s, name, factory);
+    }
+
+    /** Item that runs an action when right-clicked. */
+    public static ItemBuilder<ActionItem> action(Services s, String name, ActionItem.OnUse onUse) {
+        return new ItemBuilder<>(s, name, props -> new ActionItem(props, onUse));
     }
 
     public ItemBuilder<T> stacksTo(int n) {
