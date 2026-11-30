@@ -118,6 +118,12 @@ configurations {
 dependencies {
     implementation 'com.github.luben:zstd-jni:1.6.0-1'
     jarJar 'com.github.luben:zstd-jni:1.6.0-1'
+
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.23.0'
+    jarJar 'com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.23.0'
+
+    implementation 'org.yaml:snakeyaml:2.7'
+    jarJar 'org.yaml:snakeyaml:2.7'
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

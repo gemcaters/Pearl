@@ -11,5 +11,9 @@ import net.pearl.config.ConfigManager;
 public class PearlClient {
     public PearlClient(IEventBus modEventBus, ModContainer container) {
         ConfigManager.register(ClientSettings.class, container, modEventBus);
+
+        // Register ToolTipKeyFeatures key mapping and event listeners
+        modEventBus.addListener(net.pearl.features.ToolTipKeyFeatures::onRegisterKeyMappings);
+        net.pearl.features.ToolTipKeyFeatures.init();
     }
 }

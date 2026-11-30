@@ -4,6 +4,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,26 +15,44 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import net.pearl.features.TomlHelper;
+import net.pearl.features.YamlHelper;
 
 /**
- * Turns an annotated class into a NeoForge config.
- * Each mod calls {@link #register} once, so there is no shared static state.
+ * Turns an annotated class into a Pearl config.
+ * Supports NeoForge standard TOML configs as well as standalone TOML and YAML configs.
  */
 public final class ConfigManager {
     private ConfigManager() {}
 
+    /**
+     * Registers an annotated config class with NeoForge or standalone custom format (YAML/TOML).
+     */
     public static void register(Class<?> cls, ModContainer container, IEventBus bus) {
         PearlConfig meta = cls.getAnnotation(PearlConfig.class);
         if (meta == null) {
             throw new IllegalArgumentException(cls.getName() + " is missing @PearlConfig");
         }
 
+        ConfigFormat format = meta.format();
+        if (!meta.file().isEmpty()) {
+            format = ConfigFormat.fromFileName(meta.file());
+        }
+
+        // If YAML format is requested, handle via standalone YAML manager
+        if (format == ConfigFormat.YAML) {
+            registerStandalone(cls, meta, ConfigFormat.YAML);
+            return;
+        }
+
+        // Standard NeoForge TOML registration
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         Map<Field, ModConfigSpec.ConfigValue<?>> entries = new LinkedHashMap<>();
 
         for (Field f : cls.getDeclaredFields()) {
-            Path p = f.getAnnotation(Path.class);
+            net.pearl.config.Path p = f.getAnnotation(net.pearl.config.Path.class);
             if (p == null) continue;
 
             int mod = f.getModifiers();
@@ -63,6 +83,109 @@ public final class ConfigManager {
         bus.addListener((ModConfigEvent.Reloading e) -> {
             if (e.getConfig().getSpec() == spec) apply(cls, entries);
         });
+    }
+
+    /**
+     * Loads and registers standalone configs (YAML or custom TOML) directly from config directory.
+     */
+    public static void registerStandalone(Class<?> cls, PearlConfig meta, ConfigFormat format) {
+        String fileName = meta.file();
+        if (fileName.isEmpty()) {
+            String sideName = meta.side().name().toLowerCase();
+            fileName = cls.getSimpleName().toLowerCase() + "-" + sideName + (format == ConfigFormat.YAML ? ".yaml" : ".toml");
+        }
+
+        java.nio.file.Path configDir = FMLPaths.CONFIGDIR.get();
+        java.nio.file.Path configFile = configDir.resolve(fileName);
+
+        loadStandalone(cls, configFile, format);
+    }
+
+    /**
+     * Loads standalone configuration file (YAML or TOML) into annotated static fields.
+     */
+    @SuppressWarnings("unchecked")
+    public static void loadStandalone(Class<?> cls, java.nio.file.Path configFile, ConfigFormat format) {
+        try {
+            Map<String, Object> data = new LinkedHashMap<>();
+            if (Files.exists(configFile)) {
+                if (format == ConfigFormat.YAML) {
+                    data = YamlHelper.parseToMap(configFile);
+                } else {
+                    data = TomlHelper.parseToMap(configFile);
+                }
+                if (data == null) {
+                    data = new LinkedHashMap<>();
+                }
+            }
+
+            Map<String, Object> changed = new HashMap<>();
+            boolean needSave = !Files.exists(configFile);
+
+            for (Field f : cls.getDeclaredFields()) {
+                net.pearl.config.Path p = f.getAnnotation(net.pearl.config.Path.class);
+                if (p == null) continue;
+
+                f.setAccessible(true);
+                String pathKey = p.value();
+                Object currentVal = f.get(null);
+
+                if (data.containsKey(pathKey)) {
+                    Object fileVal = data.get(pathKey);
+                    Object castedVal = coerceType(f.getType(), fileVal);
+                    if (!Objects.equals(currentVal, castedVal)) {
+                        f.set(null, castedVal);
+                        changed.put(pathKey, castedVal);
+                    }
+                } else {
+                    data.put(pathKey, currentVal);
+                    needSave = true;
+                }
+            }
+
+            if (needSave) {
+                saveStandalone(data, configFile, format);
+            }
+
+            triggerListeners(cls, changed);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to load standalone config: " + configFile, e);
+        }
+    }
+
+    /**
+     * Saves standalone configuration map to file.
+     */
+    public static void saveStandalone(Map<String, Object> data, java.nio.file.Path configFile, ConfigFormat format) {
+        try {
+            if (format == ConfigFormat.YAML) {
+                YamlHelper.write(configFile, data);
+            } else {
+                TomlHelper.write(configFile, data);
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to save standalone config: " + configFile, e);
+        }
+    }
+
+    private static Object coerceType(Class<?> targetType, Object val) {
+        if (val == null) return null;
+        if (targetType == int.class || targetType == Integer.class) {
+            return ((Number) val).intValue();
+        }
+        if (targetType == long.class || targetType == Long.class) {
+            return ((Number) val).longValue();
+        }
+        if (targetType == double.class || targetType == Double.class) {
+            return ((Number) val).doubleValue();
+        }
+        if (targetType == boolean.class || targetType == Boolean.class) {
+            return Boolean.parseBoolean(val.toString());
+        }
+        if (targetType == String.class) {
+            return val.toString();
+        }
+        return val;
     }
 
     private static ModConfigSpec.ConfigValue<?> define(
@@ -110,12 +233,20 @@ public final class ConfigManager {
                 Object oldValue = f.get(null);
                 if (!Objects.equals(oldValue, newValue)) {
                     f.set(null, newValue);
-                    changed.put(f.getAnnotation(Path.class).value(), newValue);
+                    changed.put(f.getAnnotation(net.pearl.config.Path.class).value(), newValue);
                 }
             }
 
             if (changed.isEmpty()) return;
+            triggerListeners(cls, changed);
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
 
+    private static void triggerListeners(Class<?> cls, Map<String, Object> changed) {
+        if (changed.isEmpty()) return;
+        try {
             for (Method m : cls.getDeclaredMethods()) {
                 Listen l = m.getAnnotation(Listen.class);
                 if (l == null || !changed.containsKey(l.value())) continue;
